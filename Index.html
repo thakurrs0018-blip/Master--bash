@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<title>Monster Bash</title>
+<meta name="claude:search" content="Monster Bash is a fast whack-a-mole style tap game for kids and teenagers. Tap monsters, ghosts, dragons and stars, grab freeze power-ups, avoid bombs, level up and build combos in 30 seconds. Sound effects, works on phone and desktop.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f1edff;--card:#fff;--tx:#1e1b3a;--ac:#7c3aed;--hole:#cfc6f3;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15122b;--card:#231e45;--tx:#f3f0ff;--ac:#a78bfa;--hole:#3a3270}}
+:root[data-theme="dark"]{--bg:#15122b;--card:#231e45;--tx:#f3f0ff;--ac:#a78bfa;--hole:#3a3270}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;justify-content:center}
+#app{width:100%;max-width:440px;padding:16px;display:flex;flex-direction:column;gap:14px}
+.top{display:flex;align-items:center;justify-content:center;position:relative}
+h1{margin:4px 0 0;font-size:28px}
+#mu{position:absolute;right:0;top:4px;margin:0;padding:6px 10px;font-size:18px;border-radius:12px}
+.bar{display:flex;gap:6px}
+.pill{flex:1;background:var(--card);border-radius:14px;padding:8px 2px;text-align:center;font-size:12px}
+.pill b{display:block;font-size:20px;color:var(--ac)}
+#grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.hole{aspect-ratio:1;background:var(--hole);border-radius:50%;position:relative;overflow:hidden;cursor:pointer;box-shadow:inset 0 -8px 0 rgba(0,0,0,.15)}
+.mon{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:54px;transform:translateY(110%);transition:transform .12s}
+.hole.up .mon{transform:translateY(0)}
+.hole.hit .mon{transform:translateY(0) scale(1.3);opacity:.4}
+.hole.shake .mon{animation:sh .2s}
+@keyframes sh{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
+.float{position:absolute;left:50%;top:10%;transform:translateX(-50%);font-weight:800;font-size:20px;white-space:nowrap;pointer-events:none;animation:fl .7s forwards}
+@keyframes fl{to{top:-20%;opacity:0}}
+#ov{position:fixed;inset:0;background:rgba(20,15,50,.78);display:flex;align-items:center;justify-content:center;padding:20px}
+.box{background:var(--card);border-radius:22px;padding:24px;max-width:340px;text-align:center}
+.box h2{margin:0 0 8px}.box p{margin:6px 0;line-height:1.5;font-size:15px}
+button{margin-top:14px;background:var(--ac);color:#fff;border:0;border-radius:14px;padding:14px 28px;font-size:18px;font-weight:700;cursor:pointer}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="top"><h1>👾 Monster Bash</h1><button id="mu" aria-label="Sound">🔊</button></div>
+  <div class="bar">
+    <div class="pill">Score<b id="sc">0</b></div>
+    <div class="pill">Level<b id="lv">1</b></div>
+    <div class="pill">Combo<b id="cb">x1</b></div>
+    <div class="pill">Time<b id="tm">30</b></div>
+  </div>
+  <div id="grid"></div>
+</div>
+<div id="ov">
+  <div class="box">
+    <h2 id="ot">Monster Bash!</h2>
+    <p id="om">👾 +1 &nbsp; 👻 +3 (tez bhagta hai)<br>⭐ +5 &nbsp; 🐲 +6 (2 baar maaro)<br>❄️ +5 second &nbsp; 💣 −5, bacho!<br>Har 25 points par level up aur +3 second. Combo x3 tak!</p>
+    <p id="best"></p>
+    <button id="go">Start</button>
+  </div>
+</div>
+<script>
+var grid=document.getElementById("grid"),holes=[],score=0,combo=0,time=30,level=1,run=false,best=0,tick,spawnT,AC=null,muted=false;
+try{best=+localStorage.getItem("mb_best")||0}catch(e){}
+var types={m:{e:"👾",p:1},g:{e:"👻",p:3},s:{e:"⭐",p:5},d:{e:"🐲",p:6},f:{e:"❄️",p:0},b:{e:"💣",p:-5}};
+function snd(f,d,ty,v){
+  if(muted||!AC)return;
+  try{var o=AC.createOscillator(),g=AC.createGain(),n=AC.currentTime;
+    o.type=ty||"sine";o.frequency.value=f;g.gain.setValueAtTime(v||.15,n);g.gain.exponentialRampToValueAtTime(.001,n+d);
+    o.connect(g);g.connect(AC.destination);o.start();o.stop(n+d)}catch(e){}
+}
+function buzz(ms){try{if(navigator.vibrate)navigator.vibrate(ms)}catch(e){}}
+for(var i=0;i<9;i++){
+  var h=document.createElement("div");h.className="hole";
+  h.innerHTML='<div class="mon"></div>';
+  (function(h){h.addEventListener("pointerdown",function(){hit(h)})})(h);
+  grid.appendChild(h);holes.push(h);
+}
+function mult(){return Math.min(3,1+Math.floor(combo/5))}
+function ui(){
+  document.getElementById("sc").textContent=score;
+  document.getElementById("lv").textContent=level;
+  document.getElementById("cb").textContent="x"+mult();
+  document.getElementById("tm").textContent=time;
+}
+function pop(h,txt,col){
+  var f=document.createElement("div");f.className="float";f.textContent=txt;f.style.color=col;
+  h.appendChild(f);setTimeout(function(){f.remove()},700);
+}
+function hit(h){
+  if(!run||!h.classList.contains("up")||h.dataset.done)return;
+  var k=h.dataset.t,t=types[k];
+  if(k==="d"&&h.dataset.hp==="2"){
+    h.dataset.hp="1";h.classList.add("shake");
+    setTimeout(function(){h.classList.remove("shake")},200);
+    snd(220,.12,"square");return;
+  }
+  h.dataset.done=1;
+  if(k==="f"){time+=5;pop(h,"+5s ❄️","#0ea5e9");snd(880,.25,"triangle");snd(1320,.3,"triangle");}
+  else if(t.p>0){
+    combo++;var g=t.p*mult();score+=g;pop(h,"+"+g,"#16a34a");
+    snd(500+Math.min(combo,10)*40,.1,"triangle");buzz(15);
+    var nl=1+Math.floor(score/25);
+    if(nl>level){level=nl;time+=3;pop(h,"LEVEL "+level+"! +3s","#f59e0b");snd(660,.15,"square");setTimeout(function(){snd(990,.25,"square")},120)}
+  }else{
+    combo=0;score=Math.max(0,score+t.p);time=Math.max(1,time-2);
+    pop(h,t.p+" 💥","#e11d48");snd(110,.35,"sawtooth",.25);buzz(120);
+  }
+  h.classList.add("hit");
+  setTimeout(function(){down(h)},180);
+  ui();
+}
+function down(h){h.classList.remove("up","hit","shake");delete h.dataset.done;h.dataset.t="";h.dataset.hp=""}
+function spawn(){
+  if(!run)return;
+  var free=holes.filter(function(x){return !x.classList.contains("up")});
+  if(free.length){
+    var h=free[Math.floor(Math.random()*free.length)],r=Math.random();
+    var k=r<.5?"m":r<.62?"g":r<.72?"s":r<.8?"d":r<.86?"f":"b";
+    h.dataset.t=k;h.dataset.hp=k==="d"?"2":"";
+    h.querySelector(".mon").textContent=types[k].e;h.classList.add("up");
+    var life=Math.max(400,1000-(level-1)*90);
+    if(k==="g")life*=.65;if(k==="d")life*=1.3;
+    setTimeout(function(){
+      if(h.classList.contains("up")&&!h.dataset.done){
+        if(k!=="b"&&k!=="f")combo=0;
+        down(h);ui();
+      }
+    },life);
+  }
+  spawnT=setTimeout(spawn,Math.max(260,700-(level-1)*60));
+}
+function start(){
+  if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}
+  score=0;combo=0;time=30;level=1;run=true;
+  holes.forEach(down);ui();
+  document.getElementById("ov").classList.add("hide");
+  snd(440,.12,"square");
+  spawn();
+  tick=setInterval(function(){
+    time--;ui();
+    if(time<=5&&time>0)snd(800,.06,"square",.08);
+    if(time<=0)end();
+  },1000);
+}
+function end(){
+  run=false;clearInterval(tick);clearTimeout(spawnT);
+  holes.forEach(down);time=0;ui();
+  var nb=score>best;
+  if(nb){best=score;try{localStorage.setItem("mb_best",best)}catch(e){}}
+  var msg=score>=100?"Legend! 🏆":score>=60?"Zabardast! 🔥":score>=25?"Achha khela! 👍":"Ek aur try karo! 💪";
+  snd(nb?880:330,.4,"triangle");
+  document.getElementById("ot").textContent=msg;
+  document.getElementById("om").innerHTML="Score: <b>"+score+"</b> &nbsp; Level: <b>"+level+"</b>"+(nb?"<br>🎉 Naya high score!":"");
+  document.getElementById("best").textContent="Best: "+best;
+  document.getElementById("go").textContent="Dobara khelo";
+  document.getElementById("ov").classList.remove("hide");
+}
+document.getElementById("go").addEventListener("click",start);
+document.getElementById("mu").addEventListener("click",function(){muted=!muted;this.textContent=muted?"🔇":"🔊"});
+if(best)document.getElementById("best").textContent="Best: "+best;
+</script>
+</body>
+</html>
